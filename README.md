@@ -116,6 +116,10 @@ Full parameters, return shapes, errors, and per-tool surprises are in
   single call but never raise it above the configured limit. A truncated
   result is marked `"truncated": true`.
 
+See [`THREAT_MODEL.md`](THREAT_MODEL.md) for who this guard treats as the
+adversary, which of the above are boundaries we will fix, and what the
+guard deliberately does not promise.
+
 ## Deployment
 
 `drill-mcp` speaks MCP over stdio only. Each MCP client launches its own
