@@ -299,6 +299,40 @@ class TestHiddenSchemas:
     def test_similarly_named_schema_not_blocked(self):
         check("SELECT * FROM system_metrics.foo", HIDDEN)
 
+    @pytest.mark.parametrize(
+        "sql",
+        [
+            "SELECT * FROM table(dfs.`/etc/passwd`(type => 'text'))",
+            "SELECT * FROM table(`dfs`.`/etc/passwd`(type => 'text'))",
+            "SELECT * FROM table(dfs.`passwd`(type => 'text'))",
+            "SELECT a FROM table(dfs.tmp.`x.csv`(type => 'text')) t",
+            "SELECT * FROM (SELECT * FROM table(dfs.`/etc/passwd`(type => 'text')))",
+            "WITH c AS (SELECT * FROM table(dfs.`/x`(type => 'text'))) SELECT * FROM c",
+            "SELECT * FROM table(dfs.`x`(schema => 'inline=(c1 date)'))",
+        ],
+    )
+    def test_hidden_schema_via_table_function_rejected(self, sql):
+        # Drill reaches a file through table(plugin.`path`(opts)) as well as
+        # through plugin.`path`. sqlglot parses the argument as a Dot chain
+        # under an Anonymous call, so the exp.Table has no catalog or db and an
+        # earlier guard let these through: verified against Drill 1.21.x, which
+        # returns the file's rows.
+        policy = Policy(hidden_schemas=("dfs", "sys"))
+        with pytest.raises(PolicyError, match="hidden"):
+            check(sql, policy)
+
+    def test_table_function_on_a_visible_schema_still_permitted(self):
+        policy = Policy(hidden_schemas=("dfs", "sys"))
+        check("SELECT * FROM table(cp.`x.csv`(type => 'text'))", policy)
+
+    def test_table_function_naming_no_schema_fails_closed(self):
+        policy = Policy(hidden_schemas=("dfs",))
+        with pytest.raises(PolicyError, match="does not name a schema"):
+            check("SELECT * FROM table(foo(1))", policy)
+
+    def test_table_function_unchecked_when_no_hidden_schemas(self):
+        check("SELECT * FROM table(dfs.`/etc/passwd`(type => 'text'))", CLOSED)
+
     def test_hidden_check_applies_to_ctas_sources(self):
         policy = Policy(writable_plugins=("dfs.tmp",), hidden_schemas=("sys",))
         with pytest.raises(PolicyError, match="hidden"):

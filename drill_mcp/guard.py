@@ -263,12 +263,47 @@ def _schema_prefix(table: exp.Table) -> str:
     return ".".join(part for part in (table.catalog, table.db) if part)
 
 
+def _table_function_prefix(table: exp.Table) -> str | None:
+    """Schema prefix named by a Drill table function, or None if it names none.
+
+    Drill sets format options per query with the table-function form
+    `table(dfs.tmp.`x.csv`(type => 'text'))`. sqlglot parses the argument as a
+    Dot chain whose last element is an Anonymous call for the file, so the
+    wrapping exp.Table carries no catalog or db and `_schema_prefix` sees an
+    empty string. Without this, a hidden schema is reachable by spelling the
+    same path as a table function.
+    """
+    dot = table.this.find(exp.Dot)
+    if dot is None:
+        return None
+    # The trailing Anonymous is the file; everything left of it is the schema.
+    head, parts = dot.this, []
+    while isinstance(head, exp.Dot):
+        parts.append(head.expression)
+        head = head.this
+    parts.append(head)
+    if not all(isinstance(part, exp.Identifier) for part in parts):
+        return None
+    return ".".join(part.name for part in reversed(parts))
+
+
 def _check_hidden(statement: exp.Expr, policy: Policy) -> None:
     if not policy.hidden_schemas:
         return
 
     for table in statement.find_all(exp.Table):
         prefix = _schema_prefix(table)
+        if not prefix and isinstance(table.this, exp.Anonymous):
+            named = _table_function_prefix(table)
+            if named is None:
+                # Fails closed: a table function whose schema we cannot read is
+                # refused rather than assumed harmless, the same posture as a
+                # parse failure.
+                raise PolicyError(
+                    "table function does not name a schema that can be checked "
+                    "against the hidden schemas"
+                )
+            prefix = named
         if prefix and matches_prefix(prefix, policy.hidden_schemas):
             raise PolicyError(f"schema '{prefix}' is hidden by configuration")
 
