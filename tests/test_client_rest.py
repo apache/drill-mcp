@@ -182,6 +182,71 @@ class TestQuery:
             make_client().query("SELECT * FROM nope", max_rows=10)
 
     @respx.mock
+    def test_failure_reported_with_http_200_is_an_error(self):
+        # Drill streams its response, so a failed query still arrives as 200.
+        respx.post(f"{BASE}/query.json").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "queryId": "q1",
+                    "columns": ["a"],
+                    "rows": [{"a": 1}],
+                    "errorMessage": "no such\n table",
+                    "exception": "org.example.SomeException",
+                    "stackTrace": ["at secret.internals"],
+                    "queryState": "FAILED",
+                },
+            )
+        )
+        with pytest.raises(DrillError, match="^SomeException: no such table$"):
+            make_client().query("SELECT * FROM nope", max_rows=10)
+
+    @respx.mock
+    def test_failure_without_a_message_takes_it_from_the_profile(self):
+        # By default Drill 1.22 omits errorMessage from the response.
+        query_id = "14cd99ba-1c6e-e26f-8fd4-5e1ec3dd3d2b"
+        respx.post(f"{BASE}/query.json").mock(
+            return_value=httpx.Response(
+                200, json={"queryId": query_id, "queryState": "FAILED"}
+            )
+        )
+        # Drill fills in the profile's error shortly after it responds.
+        respx.get(f"{BASE}/profiles/{query_id}.json").mock(
+            side_effect=[
+                httpx.Response(200, json={"state": 4}),
+                httpx.Response(
+                    200, json={"error": "VALIDATION ERROR: no such table\n\n"}
+                ),
+            ]
+        )
+        with pytest.raises(DrillError, match="^VALIDATION ERROR: no such table$"):
+            make_client().query("SELECT * FROM nope", max_rows=10)
+
+    @pytest.mark.parametrize("state", ["FAILED", "CANCELED"])
+    @respx.mock
+    def test_failure_is_still_an_error_when_the_profile_is_unavailable(self, state):
+        query_id = "14cd99ba-1c6e-e26f-8fd4-5e1ec3dd3d2b"
+        respx.post(f"{BASE}/query.json").mock(
+            return_value=httpx.Response(
+                200, json={"queryId": query_id, "queryState": state}
+            )
+        )
+        respx.get(f"{BASE}/profiles/{query_id}.json").mock(
+            return_value=httpx.Response(404, text="gone")
+        )
+        with pytest.raises(DrillError, match=f"{state}.*{query_id}"):
+            make_client().query("SELECT * FROM nope", max_rows=10)
+
+    @respx.mock
+    def test_completed_query_with_no_rows_is_not_an_error(self):
+        respx.post(f"{BASE}/query.json").mock(
+            return_value=httpx.Response(
+                200, json={"columns": ["a"], "rows": [], "queryState": "COMPLETED"}
+            )
+        )
+        assert make_client().query("SELECT 1", max_rows=10).rows == []
+
+    @respx.mock
     def test_connection_failure_message_names_the_url_not_the_password(self):
         # A real connection failure affects every request to the host, including
         # the basic-auth login that precedes the first query, so both endpoints

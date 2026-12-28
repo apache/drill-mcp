@@ -28,6 +28,7 @@ itself.
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -228,10 +229,14 @@ def _error_text(response: httpx.Response) -> str:
         message = payload.get("errorMessage") or payload.get("message") or ""
     if not message:
         message = response.text
+    return _tidy(message) or f"Drill returned HTTP {response.status_code}"
+
+
+def _tidy(message: str) -> str:
     message = " ".join(message.split())
     if len(message) > 2000:
         message = message[:2000] + " ... [truncated]"
-    return message or f"Drill returned HTTP {response.status_code}"
+    return message
 
 
 # -- metadata -----------------------------------------------------------
@@ -491,6 +496,8 @@ def fetch_columns(query: Query, schema: str, table: str) -> list[dict[str, Any]]
 
 # -- client --------------------------------------------------------------
 
+_FAILED_STATES = {"FAILED", "CANCELED", "CANCELLATION_REQUESTED"}
+
 
 class RestClient:
     def __init__(self, config: Config) -> None:
@@ -592,6 +599,10 @@ class RestClient:
             json={"queryType": "SQL", "query": sql, "autoLimit": max_rows},
         )
         payload = _json(response, _safe_url(self._config.url))
+        # Drill streams the response, so a query that fails still returns HTTP
+        # 200. Without this check it would look like a query with no rows.
+        if payload.get("errorMessage") or payload.get("queryState") in _FAILED_STATES:
+            raise DrillError(self._failure_reason(payload))
         rows = payload.get("rows") or []
         truncated = max_rows > 0 and len(rows) >= max_rows
         # Defense in depth: `autoLimit` asks Drill to cap rows server-side,
@@ -606,6 +617,32 @@ class RestClient:
             query_id=payload.get("queryId"),
             truncated=truncated,
             metadata=payload.get("metadata") or [],
+        )
+
+    def _failure_reason(self, payload: dict[str, Any]) -> str:
+        """Why a query failed: from the response, or else from its profile.
+
+        Drill omits the message from the response unless
+        `drill.exec.http.rest.errors.verbose` is on, but always records it in
+        the query profile, a few milliseconds after it responds.
+        """
+        message = payload.get("errorMessage")
+        # The message alone can be meaningless: a bad cast reports only the value.
+        if message and payload.get("exception"):
+            message = f"{payload['exception'].rsplit('.', 1)[-1]}: {message}"
+        query_id = payload.get("queryId")
+        if not message and query_id:
+            try:
+                for delay in (0.02, 0.05, 0.1, 0.3):
+                    time.sleep(delay)
+                    message = self.profile(query_id).get("error")
+                    if message:
+                        break
+            except DrillError:
+                pass  # fall through to the generic message below
+        return _tidy(message or "") or (
+            f"Drill reported the query as {payload.get('queryState')} without a "
+            f"reason (query id: {query_id})"
         )
 
     # -- metadata ----------------------------------------------------------
