@@ -67,7 +67,7 @@ class Config(BaseModel):
     writable_plugins: list[str] = Field(default_factory=list)
     hidden_schemas: list[str] = Field(default_factory=list)
     jdbc_driver_path: str | None = None
-    verbose_errors: bool = False
+    verbose_errors: bool = True
 
     @model_validator(mode="after")
     def _check_consistency(self) -> Config:

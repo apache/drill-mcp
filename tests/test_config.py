@@ -124,8 +124,8 @@ def test_a_non_string_password_does_not_appear_in_the_error_message():
     assert "12345" not in str(exc.value)
 
 
-def test_verbose_errors_is_off_by_default():
-    assert load_config(env={}).verbose_errors is False
+def test_verbose_errors_is_on_by_default():
+    assert load_config(env={}).verbose_errors is True
 
 
 def test_verbose_errors_from_file_env_and_override(tmp_path):

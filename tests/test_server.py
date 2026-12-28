@@ -251,8 +251,10 @@ class TestVerboseErrors:
             lambda t: t.describe_table("dfs", "x"),
         ],
     )
-    def test_by_default_only_the_type_and_query_id_reach_the_model(self, call, caplog):
-        tools = self.failing_tools(DrillReportedError(self.TEXT, query_id="q-1"))
+    def test_when_off_only_the_type_and_query_id_reach_the_model(self, call, caplog):
+        tools = self.failing_tools(
+            DrillReportedError(self.TEXT, query_id="q-1"), verbose_errors=False
+        )
         with pytest.raises(ToolError) as info:
             call(tools)
         assert "VALIDATION ERROR" in str(info.value)
@@ -262,8 +264,8 @@ class TestVerboseErrors:
         # The operator still gets the whole thing.
         assert self.TEXT in caplog.text
 
-    def test_verbose_errors_passes_drills_text_through(self):
-        tools = self.failing_tools(DrillReportedError(self.TEXT), verbose_errors=True)
+    def test_by_default_drills_text_is_passed_through(self):
+        tools = self.failing_tools(DrillReportedError(self.TEXT))
         with pytest.raises(ToolError) as info:
             tools.run_query("SELECT 1")
         assert str(info.value) == self.TEXT
@@ -279,13 +281,17 @@ class TestVerboseErrors:
     )
     def test_only_a_recognised_error_type_is_shown(self, text, kind):
         with pytest.raises(ToolError) as info:
-            self.failing_tools(DrillReportedError(text)).run_query("SELECT 1")
+            self.failing_tools(
+                DrillReportedError(text), verbose_errors=False
+            ).run_query("SELECT 1")
         message = str(info.value)
         assert "Sheri" not in message and "SECRET" not in message
         assert kind is None or kind in message
 
     def test_messages_written_by_this_server_are_always_shown(self):
-        tools = self.failing_tools(DrillError("request timed out after 60s"))
+        tools = self.failing_tools(
+            DrillError("request timed out after 60s"), verbose_errors=False
+        )
         with pytest.raises(ToolError, match="timed out after 60s"):
             tools.run_query("SELECT 1")
 

@@ -385,7 +385,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--verbose-errors",
         action=argparse.BooleanOptionalAction,
         dest="verbose_errors",
-        help="show the model Drill's full error text; for debugging (default: off)",
+        help="show the model Drill's full error text; turn off in production if it may expose data (default: on)",
     )
     return parser.parse_args(argv)
 

@@ -4,9 +4,9 @@ All nine tools registered by `drill-mcp` (see
 [`drill_mcp/server.py`](../drill_mcp/server.py)). Every tool raises a single
 exception type, `ToolError`, to the MCP client — never a raw traceback, never
 an unrelated Python exception. `ToolError`'s message is the only thing a
-model sees. For a failure reported by Drill, it names only the error type and
-query id unless [`verbose_errors`](configuration.md#verbose_errors) is on, in
-which case it is Drill's own text, truncated at 2000 characters.
+model sees. For a failure reported by Drill, it is Drill's own text, truncated
+at 2000 characters, or only the error type and query id if
+[`verbose_errors`](configuration.md#verbose_errors) is off.
 
 Five of the nine tools (`list_storage_plugins`, `cluster_status`,
 `list_profiles`, `get_profile`, `cancel_query`) are **management tools**:
@@ -72,9 +72,10 @@ through JDBC even independent of their REST-only restriction.
 - Any policy rejection (see "Safety" below) — message explains which rule
   was violated (unwritable plugin, hidden schema, multiple statements,
   disallowed statement type, unparseable SQL).
-- A Drill error. By default this names only the error type and query id. With
-  [`verbose_errors`](configuration.md#verbose_errors) on, it is Drill's own
-  text (e.g. `VALIDATION ERROR: no such table`), truncated at 2000 characters.
+- A Drill error: Drill's own text (e.g. `VALIDATION ERROR: no such table`),
+  truncated at 2000 characters. With
+  [`verbose_errors`](configuration.md#verbose_errors) off, only the error type
+  and query id.
 
 **Row cap.** The effective cap is `min(max_rows, config.max_rows)` when
 `max_rows` is a positive integer, otherwise `config.max_rows`. A caller

@@ -50,7 +50,7 @@ validation, and a value that cannot be parsed as an integer is a
 | `writable_plugins` | list of strings | `[]` | *(none)* | `--writable-plugin` (repeatable) |
 | `hidden_schemas` | list of strings | `[]` | *(none)* | `--hidden-schema` (repeatable) |
 | `jdbc_driver_path` | string or null | `null` | `DRILL_JDBC_DRIVER_PATH` | *(none)* |
-| `verbose_errors` | boolean | `false` | `DRILL_VERBOSE_ERRORS` | `--verbose-errors` / `--no-verbose-errors` |
+| `verbose_errors` | boolean | `true` | `DRILL_VERBOSE_ERRORS` | `--verbose-errors` / `--no-verbose-errors` |
 
 `writable_plugins` and `hidden_schemas` have no environment-variable form —
 only the config file or the repeatable `--writable-plugin` / `--hidden-schema`
@@ -63,12 +63,12 @@ these two keys).
 
 Controls how much of a Drill error the model sees.
 
-- **Off (default, for production):** the model gets only the error type and
-  query id, such as `VALIDATION ERROR`. The full text goes to the server's
-  log on stderr. `get_profile` and `list_profiles` hide error text as well.
-- **On (for debugging):** the model gets Drill's full text. This helps it
-  correct its own SQL, but the text can contain data values, table names, and
-  hostnames.
+- **On (default):** the model gets Drill's full text. This helps it correct its
+  own SQL, but the text can contain data values, table names, and hostnames.
+- **Off:** the model gets only the error type and query id, such as
+  `VALIDATION ERROR`. The full text goes to the server's log on stderr.
+  `get_profile` and `list_profiles` hide error text as well. Consider this for
+  production servers with sensitive data.
 
 Messages written by `drill-mcp` itself, such as policy refusals and timeouts,
 are always shown in full.
