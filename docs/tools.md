@@ -83,7 +83,9 @@ fewer.
 ### Safety (the SQL policy)
 
 Every statement is parsed with `sqlglot`'s Drill dialect — a real parser,
-not a regex — before it reaches Drill. The policy is deny-by-default:
+not a regex — before it reaches Drill. Comments and hints are removed first,
+and Drill is sent the exact text that was checked. The policy is
+deny-by-default:
 
 - **Reads are always permitted** (`SELECT`, set operations, subqueries), as
   long as no write is embedded inside them (e.g. a `WITH x AS (INSERT ...)

@@ -33,9 +33,11 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import ClassVar
 
 import sqlglot
 from sqlglot import exp
+from sqlglot.dialects.dialect import Dialect
 from sqlglot.dialects.drill import Drill
 
 
@@ -52,6 +54,17 @@ class _DrillLexer(Drill):
 
 
 DIALECT = _DrillLexer
+
+
+class _CommentLexer(_DrillLexer):
+    """_DrillLexer, but splitting SHOW and EXPLAIN bodies into tokens as well.
+
+    sqlglot otherwise keeps those bodies as raw text, comments included.
+    """
+
+    class Tokenizer(_DrillLexer.Tokenizer):
+        COMMANDS: ClassVar = set()
+
 
 # Commands sqlglot does not model as expressions, but which cannot write.
 # EXPLAIN is handled separately (see _check_write): it is not blanket-safe
@@ -163,9 +176,40 @@ def is_show_command(sql: str) -> bool:
     )
 
 
-def check(sql: str, policy: Policy) -> None:
-    """Return None if `sql` is permitted under `policy`; raise PolicyError otherwise."""
+def check(sql: str, policy: Policy) -> str:
+    """Return the SQL to run if permitted under `policy`; raise PolicyError otherwise.
+
+    Callers must run the returned text, never the original. It is the text that
+    was checked, with comments removed: sqlglot and Drill disagree on where some
+    comments end, so a comment to one can be a statement to the other.
+    """
+    sql = _strip_comments(sql)
     _check(sql, policy, depth=0)
+    return sql
+
+
+def _strip_comments(sql: str) -> str:
+    """Rebuild `sql` from its tokens, dropping whatever sqlglot calls a comment.
+
+    Tokens and the whitespace between them are copied verbatim. A gap that held
+    a comment becomes one space, so its neighbours cannot join into a new token.
+    """
+    try:
+        tokens = Dialect.get_or_raise(_CommentLexer).tokenize(sql)
+    except Exception as exc:
+        # As in _check: a tokenizer failure of any kind is a refusal.
+        raise PolicyError(
+            f"could not parse SQL, so it cannot be checked against policy and is rejected: {exc}"
+        ) from exc
+
+    parts = []
+    end = 0
+    for token in tokens:
+        gap = sql[end : token.start]
+        parts.append(gap if gap.isspace() or not gap else " ")
+        end = token.end + 1
+        parts.append(sql[token.start : end])
+    return "".join(parts).strip()
 
 
 def _check(sql: str, policy: Policy, depth: int) -> None:

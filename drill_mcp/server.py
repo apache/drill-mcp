@@ -119,7 +119,7 @@ class DrillTools:
             raise ToolError("max_rows must be an integer")
 
         try:
-            check(sql, self._policy)
+            sql = check(sql, self._policy)
         except PolicyError as exc:
             raise ToolError(str(exc)) from exc
         except Exception as exc:

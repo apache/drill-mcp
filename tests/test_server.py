@@ -133,6 +133,67 @@ class TestRunQuery:
         client.query.assert_not_called()
 
 
+class TestOnlyCheckedTextReachesDrill:
+    """Drill must receive the text the guard checked, with no comments in it.
+
+    Drill and sqlglot disagree on where some comments end, so whatever sqlglot
+    calls a comment could be a statement to Drill.
+    """
+
+    @staticmethod
+    def sent(sql):
+        """The SQL handed to Drill, or None if the guard refused it."""
+        client = MagicMock()
+        client.query.return_value = QueryResult()
+        try:
+            make_tools(client, hidden_schemas=["sys"]).run_query(sql)
+        except ToolError:
+            client.query.assert_not_called()
+            return None
+        return client.query.call_args.args[0]
+
+    @pytest.mark.parametrize(
+        "sql",
+        [
+            "/***/ SELECT 1 -- */ DROP TABLE dfs.tmp.x",
+            "/***/ SELECT 1 -- */ CREATE TABLE dfs.tmp.x AS SELECT 1 AS a",
+            "/***/ SELECT 1 -- */ SELECT name FROM sys.options",
+            "/***/ SELECT 1 -- */ DESCRIBE sys.options",
+            "SELECT name //*\nFROM sys.options -- */ a",
+            "SELECT /*+ a('*/ 1 -- ') */ name FROM sys.options",
+            "/* /* */ DROP TABLE dfs.tmp.x /* */ -- */ SELECT 1",
+            "EXPLAIN PLAN FOR /***/ SELECT 1 -- */ SELECT name FROM sys.options",
+        ],
+    )
+    def test_text_hidden_in_a_comment_never_reaches_drill(self, sql):
+        sent = self.sent(sql)
+        assert sent is None or not any(
+            text in sent for text in ("sys", "dfs", "/*", "*/", "--")
+        )
+
+    @pytest.mark.parametrize(
+        ("sql", "expected"),
+        [
+            ("/* r */ SELECT 1 -- t", "SELECT 1"),
+            ("SELECT/**/1/**/AS/**/a", "SELECT 1 AS a"),
+            ("SELECT 3 -/**/-1", "SELECT 3 - -1"),
+            ("SHOW /* c */ SCHEMAS -- x", "SHOW SCHEMAS"),
+            (
+                "EXPLAIN PLAN FOR /* c */ SELECT 1 -- y",
+                "EXPLAIN PLAN FOR SELECT 1",
+            ),
+            ("SELECT 1,\n  2", "SELECT 1,\n  2"),
+            ("SELECT 'http://x -- /* y */' AS a", "SELECT 'http://x -- /* y */' AS a"),
+            ("SELECT 'it''s' AS `a -- b`", "SELECT 'it''s' AS `a -- b`"),
+        ],
+    )
+    def test_comments_are_removed_and_everything_else_is_kept(self, sql, expected):
+        assert self.sent(sql) == expected
+
+    def test_a_statement_that_is_only_a_comment_is_rejected(self):
+        assert self.sent("/* SELECT 1 */") is None
+
+
 class TestListSchemas:
     def test_returns_all_schemas_by_default(self):
         client = MagicMock()
