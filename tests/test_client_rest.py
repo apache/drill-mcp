@@ -1175,3 +1175,42 @@ class TestManagement:
     def test_cancel_rejects_a_malformed_query_id(self):
         with pytest.raises(DrillError, match="invalid"):
             make_client().cancel_query("abc; rm -rf /")
+
+
+class TestSearchColumns:
+    @respx.mock
+    def test_matches_part_of_a_name_ignoring_case(self):
+        route = respx.post(f"{BASE}/query.json").mock(
+            return_value=query_response(
+                ["TABLE_SCHEMA", "TABLE_NAME", "COLUMN_NAME", "DATA_TYPE"],
+                [
+                    {
+                        "TABLE_SCHEMA": "pg.public",
+                        "TABLE_NAME": "orders",
+                        "COLUMN_NAME": "Customer_ID",
+                        "DATA_TYPE": "INTEGER",
+                    }
+                ],
+            )
+        )
+        hits, truncated = make_client().search_columns("CUSTOMER_id")
+        assert hits == [
+            {
+                "schema": "pg.public",
+                "table": "orders",
+                "name": "Customer_ID",
+                "data_type": "INTEGER",
+            }
+        ]
+        assert truncated is False
+        assert (
+            "STRPOS(LOWER(COLUMN_NAME), 'customer_id') > 0"
+            in json.loads(route.calls[0].request.content)["query"]
+        )
+
+    @pytest.mark.parametrize("text", ["", "a'b", "a b", "%", "x' OR '1'='1", "a\nb"])
+    @respx.mock
+    def test_unsafe_text_never_reaches_drill(self, text):
+        with pytest.raises(DrillError, match="invalid identifier"):
+            make_client().search_columns(text)
+        assert len(respx.calls) == 0

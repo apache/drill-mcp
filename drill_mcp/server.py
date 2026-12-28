@@ -78,8 +78,8 @@ refusal. Tell the user what was refused and why.
 for that specific action.
 - Send one statement per call. Quote identifiers with backticks, never double \
 quotes, and qualify tables with their schema, as in dfs.tmp.`file.csv`.
-- Use list_schemas, list_tables and describe_table to find names instead of \
-guessing, and select only the columns and rows you need.
+- Use list_schemas, list_tables, describe_table and search_columns to find \
+names instead of guessing, and select only the columns and rows you need.
 """
 
 
@@ -281,6 +281,32 @@ class DrillTools:
         except DrillError as exc:
             raise self._tool_error(exc) from exc
 
+    def search_columns(self, text: str) -> dict[str, Any]:
+        """Find columns whose name contains some text, across all visible schemas.
+
+        Ignores case. Covers databases, views and other sources that register
+        their columns with Drill, but not plain files, whose columns are known
+        only by reading them; use describe_table for those.
+        """
+        if not isinstance(text, str):
+            raise ToolError("text must be a string")
+        try:
+            found, truncated = self._client.search_columns(text)
+        except DrillError as exc:
+            raise self._tool_error(exc) from exc
+        visible = [c for c in found if self._visible(c.get("schema"))]
+        shown = _fit(visible[: self._config.max_rows], self._config.max_result_bytes)
+        truncated = truncated or len(shown) < len(visible)
+        payload: dict[str, Any] = {"columns": shown, "truncated": truncated}
+        if truncated:
+            payload["note"] = "There are more matches. Search for more specific text."
+        elif not shown:
+            payload["note"] = (
+                "No registered column matches. Files, such as those in dfs, are not "
+                "covered; use describe_table on them."
+            )
+        return payload
+
     # -- management tools ---------------------------------------------------
 
     def _require_management(self, name: str) -> Any:
@@ -370,6 +396,7 @@ def build_server(config: Config) -> MCPServer:
         tools.list_schemas,
         tools.list_tables,
         tools.describe_table,
+        tools.search_columns,
         tools.list_storage_plugins,
         tools.cluster_status,
         tools.list_profiles,

@@ -360,6 +360,33 @@ def fetch_tables(query: Query, schema: str) -> list[dict[str, Any]]:
     ]
 
 
+def fetch_matching_columns(
+    query: Query, text: str
+) -> tuple[list[dict[str, Any]], bool]:
+    """Columns whose name contains `text`, ignoring case, and whether more exist.
+
+    Covers only what Drill registers in INFORMATION_SCHEMA. Drill's own system
+    schemas are left out. STRPOS rather than LIKE, so `_` is not a wildcard.
+    """
+    result = query(
+        "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE "
+        "FROM INFORMATION_SCHEMA.`COLUMNS` "
+        f"WHERE STRPOS(LOWER(COLUMN_NAME), {quote_literal(text.lower())}) > 0 "
+        "AND LOWER(TABLE_SCHEMA) NOT IN ('sys', 'information_schema') "
+        "ORDER BY TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME",
+        10_000,
+    )
+    return [
+        {
+            "schema": row.get("TABLE_SCHEMA"),
+            "table": row.get("TABLE_NAME"),
+            "name": row.get("COLUMN_NAME"),
+            "data_type": row.get("DATA_TYPE"),
+        }
+        for row in result.rows
+    ], result.truncated
+
+
 def _probe_target(schema: str, table: str) -> str:
     """Quote `schema`.`table` the same way `_describe_columns` does.
 
@@ -722,6 +749,9 @@ class RestClient:
 
     def columns(self, schema: str, table: str) -> list[dict[str, Any]]:
         return fetch_columns(self.query, schema, table)
+
+    def search_columns(self, text: str) -> tuple[list[dict[str, Any]], bool]:
+        return fetch_matching_columns(self.query, text)
 
     # -- management --------------------------------------------------------
 

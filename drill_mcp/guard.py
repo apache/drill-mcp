@@ -388,7 +388,8 @@ def _check_system(statement: exp.Expr, policy: Policy) -> None:
         if schema == "information_schema" and policy.hidden_schemas:
             raise PolicyError(
                 "INFORMATION_SCHEMA cannot be queried while schemas are hidden by "
-                "configuration; use list_schemas, list_tables or describe_table"
+                "configuration; use list_schemas, list_tables, describe_table or "
+                "search_columns"
             )
 
 

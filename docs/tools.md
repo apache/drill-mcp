@@ -1,6 +1,6 @@
 # Tool reference
 
-All nine tools registered by `drill-mcp` (see
+All ten tools registered by `drill-mcp` (see
 [`drill_mcp/server.py`](../drill_mcp/server.py)). Every tool raises a single
 exception type, `ToolError`, to the MCP client — never a raw traceback, never
 an unrelated Python exception. `ToolError`'s message is the only thing a
@@ -8,7 +8,7 @@ model sees. For a failure reported by Drill, it is Drill's own text, truncated
 at 2000 characters, or only the error type and query id if
 [`verbose_errors`](configuration.md#verbose_errors) is off.
 
-Five of the nine tools (`list_storage_plugins`, `cluster_status`,
+Five of the ten tools (`list_storage_plugins`, `cluster_status`,
 `list_profiles`, `get_profile`, `cancel_query`) are **management tools**:
 they require the REST backend. On the JDBC backend they all raise the same
 `ToolError`:
@@ -161,7 +161,7 @@ If `hidden_schemas` is configured, `run_query` additionally:
    leaking a schema name the operator asked to hide.
 
 **Hiding `INFORMATION_SCHEMA` does not break `list_schemas`, `list_tables`,
-or `describe_table`.** All three query `INFORMATION_SCHEMA` internally
+`describe_table`, or `search_columns`.** They all query `INFORMATION_SCHEMA` internally
 regardless of what's hidden; they simply omit hidden entries from what they
 return to the caller.
 
@@ -308,6 +308,53 @@ from `INFORMATION_SCHEMA.SCHEMATA` (an extra round trip on every call):
   returned zero rows.
 - A Drill error (see [`verbose_errors`](configuration.md#verbose_errors)) for any other query failure (missing table,
   permissions, etc.).
+
+---
+
+## `search_columns`
+
+```
+search_columns(text: str) -> dict
+```
+
+Finds columns whose name contains `text`, ignoring case, in every visible
+schema.
+
+**Parameters**
+
+| Name | Type | Optional | Notes |
+|---|---|---|---|
+| `text` | string | no | Letters, digits, `_` and `$` only. `_` is matched literally; there are no wildcards. |
+
+**Returns**
+
+```json
+{
+  "columns": [
+    {"schema": "pg.public", "table": "orders", "name": "customer_id", "data_type": "INTEGER"}
+  ],
+  "truncated": false
+}
+```
+
+A `note` is added when results were cut or nothing matched.
+
+**Behavior an operator should expect:**
+
+- It searches `INFORMATION_SCHEMA.COLUMNS`, so it covers only sources that
+  register their columns with Drill, such as databases and views. Files in
+  `dfs` or `s3`, and other sources whose columns are known only by reading
+  them, are not found. Use `describe_table` for those.
+- Columns in `hidden_schemas` are left out, as are Drill's own `sys` and
+  `INFORMATION_SCHEMA`.
+- `max_rows` and `max_result_bytes` apply.
+
+**Errors**
+
+- `text must be a string` — wrong type.
+- `invalid identifier: '<x>'` — empty, or contains other characters. Rejected
+  before any request is made.
+- A Drill error (see [`verbose_errors`](configuration.md#verbose_errors)) otherwise.
 
 ---
 

@@ -37,6 +37,7 @@ from .client_rest import (
     DrillReportedError,
     QueryResult,
     fetch_columns,
+    fetch_matching_columns,
     fetch_plugin_type,
     fetch_schemas,
     fetch_tables,
@@ -177,3 +178,6 @@ class JdbcClient:
 
     def columns(self, schema: str, table: str) -> list[dict[str, Any]]:
         return fetch_columns(self.query, schema, table)
+
+    def search_columns(self, text: str) -> tuple[list[dict[str, Any]], bool]:
+        return fetch_matching_columns(self.query, text)

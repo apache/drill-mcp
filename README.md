@@ -69,6 +69,7 @@ every key present.
 | `list_schemas` | List visible schemas |
 | `list_tables` | List tables in a schema |
 | `describe_table` | Column names, types, and nullability where the plugin reports it |
+| `search_columns` | Find columns by name across visible schemas (not plain files) |
 | `list_storage_plugins` | Plugin configs, secrets redacted |
 | `cluster_status` | Drillbit membership and status |
 | `list_profiles` | Recent and running queries |

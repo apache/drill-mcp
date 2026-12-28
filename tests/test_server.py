@@ -430,6 +430,46 @@ class TestDescribeTable:
             make_tools(client).describe_table("dfs.tmp", "nope")
 
 
+class TestSearchColumns:
+    @staticmethod
+    def hit(schema, table="t", name="customer_id"):
+        return {"schema": schema, "table": table, "name": name, "data_type": "INTEGER"}
+
+    def search(self, hits, truncated=False, **overrides):
+        client = MagicMock()
+        client.search_columns.return_value = (hits, truncated)
+        return make_tools(client, **overrides).search_columns("customer")
+
+    def test_returns_matches(self):
+        hits = [self.hit("pg.public"), self.hit("mysql.shop")]
+        assert self.search(hits) == {"columns": hits, "truncated": False}
+
+    def test_hidden_schemas_are_left_out(self):
+        hits = [self.hit("hr.private"), self.hit("HR"), self.hit("pg.public")]
+        result = self.search(hits, hidden_schemas=["hr"])
+        assert result["columns"] == [self.hit("pg.public")]
+        assert "hr" not in str(result).lower()
+
+    def test_row_and_byte_limits_apply(self):
+        hits = [self.hit("pg", table=f"t{i}") for i in range(50)]
+        by_rows = self.search(hits, max_rows=5)
+        assert len(by_rows["columns"]) == 5
+        by_bytes = self.search(hits, max_result_bytes=500)
+        assert 0 < len(by_bytes["columns"]) < 10
+        for result in (by_rows, by_bytes, self.search(hits, truncated=True)):
+            assert result["truncated"] is True
+            assert "more specific" in result["note"]
+
+    def test_no_match_explains_that_files_are_not_covered(self):
+        result = self.search([])
+        assert result["columns"] == []
+        assert "describe_table" in result["note"]
+
+    def test_non_string_is_rejected(self):
+        with pytest.raises(ToolError, match="must be a string"):
+            make_tools().search_columns(5)
+
+
 class TestManagementTools:
     def test_list_storage_plugins_passes_through_redacted_output(self):
         client = MagicMock()
@@ -837,6 +877,7 @@ class TestWiring:
             "list_schemas",
             "list_tables",
             "describe_table",
+            "search_columns",
             "list_storage_plugins",
             "cluster_status",
             "list_profiles",
