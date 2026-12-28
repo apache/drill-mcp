@@ -36,10 +36,22 @@ from dataclasses import dataclass
 
 import sqlglot
 from sqlglot import exp
+from sqlglot.dialects.drill import Drill
 
-DIALECT = (
-    "drill"  # sqlglot ships a native Drill dialect (sqlglot.dialects.drill.Drill).
-)
+
+class _DrillLexer(Drill):
+    """sqlglot's Drill dialect, corrected to split text into tokens as Drill does.
+
+    The guard checks sqlglot's reading of a statement but Drill runs the
+    original text, so any lexical difference lets one hide SQL from the other.
+    Drill's block comments do not nest.
+    """
+
+    class Tokenizer(Drill.Tokenizer):
+        NESTED_COMMENTS = False
+
+
+DIALECT = _DrillLexer
 
 # Commands sqlglot does not model as expressions, but which cannot write.
 # EXPLAIN is handled separately (see _check_write): it is not blanket-safe

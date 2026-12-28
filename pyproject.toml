@@ -36,7 +36,9 @@ dependencies = [
     # have this package pre-emptively block every install in the meantime.
     "mcp>=2.0",
     "httpx>=0.27",
-    "sqlglot>=25.0",
+    # Do not lower: the guard needs sqlglot to split SQL into tokens as Drill
+    # does, and older releases treat a backslash in a string as an escape.
+    "sqlglot>=30.41.0",
     # mcp itself requires pydantic>=2.12.0 transitively, so 2.6 was never a
     # reachable floor in practice; stated here to match the real minimum.
     "pydantic>=2.12",

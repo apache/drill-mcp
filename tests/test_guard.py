@@ -489,3 +489,49 @@ class TestCoverageGaps:
         stmt = exp.Create(kind="TABLE")
         with pytest.raises(PolicyError, match="could not determine the target"):
             guard_module._check_write(stmt, OPEN, 0)
+
+
+class TestGuardLexesLikeDrill:
+    """The guard must see the same tokens Drill does.
+
+    Drill does not nest block comments, and does not treat a backslash in a
+    string literal as an escape. Where the two lexers disagree, the guard
+    judges different SQL from the SQL Drill runs.
+    """
+
+    HIDDEN = Policy(hidden_schemas=("sys",))
+
+    @pytest.mark.parametrize(
+        "statement",
+        [
+            "CREATE TABLE dfs.tmp.x AS SELECT 1 AS a",
+            "CREATE VIEW dfs.tmp.x AS SELECT 1 AS a",
+            "DROP TABLE dfs.tmp.x",
+            "DROP VIEW dfs.tmp.x",
+            "SELECT name FROM sys.options",
+            "ALTER SYSTEM SET `store.json.all_text_mode` = true",
+            "ALTER SESSION SET `store.json.all_text_mode` = true",
+            "USE sys",
+            "REFRESH TABLE METADATA dfs.tmp.x",
+            "EXPLAIN PLAN FOR DROP TABLE dfs.tmp.x",
+        ],
+    )
+    def test_nested_comment_opener_does_not_hide_a_statement(self, statement):
+        with pytest.raises(PolicyError, match="not permitted|hidden|could not parse"):
+            check(f"/* /* */ {statement} /* */ -- */ SELECT 1", self.HIDDEN)
+
+    def test_backslash_does_not_escape_a_closing_quote(self):
+        with pytest.raises(PolicyError, match="hidden"):
+            check(r"SELECT '\' AS a, name FROM sys.options -- '", self.HIDDEN)
+
+    @pytest.mark.parametrize(
+        "sql",
+        [
+            "/* report */ SELECT 'ok' AS a",
+            "SELECT 'it''s' AS a",
+            r"SELECT 'C:\' AS a",
+            r"SELECT * FROM dfs.tmp.x WHERE regexp_matches(a, '\d+')",
+        ],
+    )
+    def test_ordinary_comments_and_literals_still_permitted(self, sql):
+        check(sql, self.HIDDEN)
