@@ -27,8 +27,10 @@ itself.
 
 from __future__ import annotations
 
+import logging
 import re
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -90,8 +92,15 @@ def _contains_invalid_credentials_marker(body: str) -> bool:
     )
 
 
+logger = logging.getLogger(__name__)
+
+
 class DrillError(Exception):
     """Any failure talking to Drill: connection, auth, or query error."""
+
+
+class DrillTimeout(DrillError):
+    """Drill did not answer within `timeout_seconds`."""
 
 
 class DrillReportedError(DrillError):
@@ -525,7 +534,10 @@ class RestClient:
             auth = HTTPSPNEGOAuth()
         self._http = httpx.Client(
             base_url=config.url,
-            timeout=config.timeout_seconds,
+            # A slow query is normal; a slow connection means Drill is down.
+            timeout=httpx.Timeout(
+                config.timeout_seconds, connect=min(10, config.timeout_seconds)
+            ),
             auth=auth,
             follow_redirects=True,
         )
@@ -570,8 +582,10 @@ class RestClient:
         self._authenticated = True
 
     def _transport_error(self, exc: httpx.HTTPError) -> DrillError:
-        if isinstance(exc, httpx.TimeoutException):
-            return DrillError(
+        if isinstance(exc, httpx.TimeoutException) and not isinstance(
+            exc, httpx.ConnectTimeout
+        ):
+            return DrillTimeout(
                 f"request to {_safe_url(self._config.url)} timed out after "
                 f"{self._config.timeout_seconds}s"
             )
@@ -604,11 +618,28 @@ class RestClient:
     # -- queries -----------------------------------------------------------
 
     def query(self, sql: str, max_rows: int) -> QueryResult:
-        response = self._request(
-            "POST",
-            "/query.json",
-            json={"queryType": "SQL", "query": sql, "autoLimit": max_rows},
-        )
+        # Drill sends the query id only once results start, so a query that
+        # times out has to be found by its text. The tag makes that text unique.
+        tag = f"/* drill-mcp {uuid.uuid4().hex} */"
+        try:
+            response = self._request(
+                "POST",
+                "/query.json",
+                json={
+                    "queryType": "SQL",
+                    "query": f"{tag} {sql}",
+                    "autoLimit": max_rows,
+                },
+            )
+        except DrillTimeout as exc:
+            outcome = (
+                "and was cancelled"
+                if self._cancel_tagged(tag)
+                else "and could not be cancelled, so it may still be running"
+            )
+            raise DrillTimeout(
+                f"query timed out after {self._config.timeout_seconds}s {outcome}"
+            ) from exc
         payload = _json(response, _safe_url(self._config.url))
         # Drill streams the response, so a query that fails still returns HTTP
         # 200. Without this check it would look like a query with no rows.
@@ -631,6 +662,21 @@ class RestClient:
             truncated=truncated,
             metadata=payload.get("metadata") or [],
         )
+
+    def _cancel_tagged(self, tag: str) -> bool:
+        """Cancel the running query whose text contains `tag`."""
+        try:
+            response = self._request("GET", "/profiles.json", timeout=10)
+            payload = _json(response, _safe_url(self._config.url))
+            for running in payload.get("runningQueries") or []:
+                if tag in str(running.get("query")):
+                    query_id = running["queryId"]
+                    _check_query_id(query_id)
+                    self._request("GET", f"/profiles/cancel/{query_id}", timeout=10)
+                    return True
+        except DrillError as exc:
+            logger.warning("could not cancel a timed-out query: %s", exc)
+        return False
 
     def _failure_reason(self, payload: dict[str, Any]) -> str:
         """Why a query failed: from the response, or else from its profile.

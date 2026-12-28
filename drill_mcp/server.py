@@ -30,6 +30,7 @@ is unchanged).
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import re
 import sys
@@ -92,6 +93,16 @@ def _first_value(row: Any) -> str | None:
     for value in row.values():
         return str(value) if value is not None else None
     return None
+
+
+def _fit(rows: list[Any], max_bytes: int) -> list[Any]:
+    """The leading rows whose JSON fits in `max_bytes`."""
+    size = 0
+    for count, row in enumerate(rows):
+        size += len(json.dumps(row, default=str, ensure_ascii=False).encode())
+        if size > max_bytes:
+            return rows[:count]
+    return rows
 
 
 class DrillTools:
@@ -221,14 +232,25 @@ class DrillTools:
         # model sees the data, so the cap is enforced here too rather than
         # trusted from below.
         rows = rows[:limit]
+        max_bytes = self._config.max_result_bytes
+        fitted = _fit(rows, max_bytes)
 
         payload: dict[str, Any] = {
             "columns": result.columns,
-            "rows": rows,
+            "rows": fitted,
             "query_id": result.query_id,
             "truncated": result.truncated,
         }
-        if result.truncated:
+        if len(fitted) < len(rows):
+            payload["truncated"] = True
+            payload["note"] = (
+                f"Results were cut to {len(fitted)} rows to stay within {max_bytes} "
+                "bytes. Select fewer columns, narrow the query or aggregate."
+                if fitted
+                else f"No rows are shown: the first row alone is over {max_bytes} "
+                "bytes. Select fewer columns or shorten long values."
+            )
+        elif result.truncated:
             payload["note"] = (
                 f"Results were truncated at {limit} rows. "
                 "Narrow the query or aggregate to see the rest."

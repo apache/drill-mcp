@@ -31,7 +31,7 @@ of `url:`) that would otherwise silently be ignored. Validation happens at
 startup, not at first tool call — a server that starts is a server that is
 configured correctly.
 
-Numeric fields (`max_rows`, `timeout_seconds`) may be given as YAML strings
+Numeric fields (`max_rows`, `max_result_bytes`, `timeout_seconds`) may be given as YAML strings
 or environment-variable strings; they are coerced to `int` before
 validation, and a value that cannot be parsed as an integer is a
 `ConfigError`.
@@ -46,7 +46,8 @@ validation, and a value that cannot be parsed as an integer is a
 | `user` | string or null | `null` | `DRILL_USER` | *(none)* |
 | `password` | string or null | `null` | `DRILL_PASSWORD` | *(none)* |
 | `max_rows` | integer > 0 | `1000` | `DRILL_MAX_ROWS` | `--max-rows` |
-| `timeout_seconds` | integer > 0 | `60` | `DRILL_TIMEOUT_SECONDS` | *(none)* |
+| `max_result_bytes` | integer > 0 | `200000` | `DRILL_MAX_RESULT_BYTES` | *(none)* |
+| `timeout_seconds` | integer > 0 | `300` | `DRILL_TIMEOUT_SECONDS` | *(none)* |
 | `writable_plugins` | list of strings | `[]` | *(none)* | `--writable-plugin` (repeatable) |
 | `hidden_schemas` | list of strings | `[]` | *(none)* | `--hidden-schema` (repeatable) |
 | `jdbc_driver_path` | string or null | `null` | `DRILL_JDBC_DRIVER_PATH` | *(none)* |
@@ -58,6 +59,13 @@ CLI flags can set them. Each `--writable-plugin PLUGIN` or
 `--hidden-schema SCHEMA` flag appends one entry; a CLI-supplied list replaces
 the file's list entirely (there is no merging of file and CLI entries for
 these two keys).
+
+### `max_result_bytes`
+
+Limits the size of the rows `run_query` returns, measured as compact JSON, so
+that a few very wide rows cannot fill the model's context. Whichever of this
+and `max_rows` is reached first applies. The default of 200,000 bytes is
+roughly 50,000 tokens.
 
 ### `verbose_errors`
 
@@ -77,12 +85,19 @@ Drill also exposes query profiles as a table, `sys.profiles_json`. When
 `verbose_errors` is off, add `sys` to `hidden_schemas` so that error text
 cannot be read from there.
 
-### `--timeout-seconds`
+### `timeout_seconds`
 
-There is no `--timeout-seconds` CLI flag, only the config file and
-`DRILL_TIMEOUT_SECONDS`. `timeout_seconds` bounds the HTTP client's
-connect/read timeout for the REST backend (`httpx.Client(timeout=...)`); it
-is not consulted by the JDBC backend at all.
+How long the REST backend waits for Drill to respond. When a query exceeds it,
+`drill-mcp` cancels the query in Drill, so that it does not keep running
+unattended, and says so in the error. Connecting is limited to 10 seconds, so
+an unreachable Drill is reported quickly.
+
+To find the query it has to cancel, `drill-mcp` starts each one with a comment
+such as `/* drill-mcp 3f2a... */`. You will see it in Drill's query profiles.
+
+There is no CLI flag; use the config file or `DRILL_TIMEOUT_SECONDS`. The JDBC
+backend does not use this setting. Your MCP client may have a shorter timeout
+of its own.
 
 ## Cross-field validation
 

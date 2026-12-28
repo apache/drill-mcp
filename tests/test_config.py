@@ -29,7 +29,8 @@ def test_defaults_are_conservative():
     assert cfg.backend == "rest"
     assert cfg.auth == "none"
     assert cfg.max_rows == 1000
-    assert cfg.timeout_seconds == 60
+    assert cfg.timeout_seconds == 300
+    assert cfg.max_result_bytes == 200_000
     assert cfg.writable_plugins == []
     assert cfg.hidden_schemas == []
 

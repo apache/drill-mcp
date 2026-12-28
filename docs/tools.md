@@ -77,6 +77,9 @@ through JDBC even independent of their REST-only restriction.
   [`verbose_errors`](configuration.md#verbose_errors) off, only the error type
   and query id.
 
+**Size cap.** Rows are also cut to fit the configured `max_result_bytes`. The
+result is then marked `truncated`, with a `note` explaining why.
+
 **Row cap.** The effective cap is `min(max_rows, config.max_rows)` when
 `max_rows` is a positive integer, otherwise `config.max_rows`. A caller
 cannot ask for more rows than the operator configured; it can only ask for

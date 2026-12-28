@@ -112,7 +112,7 @@ Full parameters, return shapes, errors, and per-tool surprises are in
   output.
 - **Secrets are always redacted** from `list_storage_plugins` output. This
   is not configurable off.
-- **Results are capped** by `max_rows`; a caller may lower the cap for a
+- **Results are capped** by `max_rows` and `max_result_bytes`; a caller may lower the cap for a
   single call but never raise it above the configured limit. A truncated
   result is marked `"truncated": true`.
 

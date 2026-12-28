@@ -29,7 +29,10 @@ auth: none                 # none | basic | kerberos
 # password: s3cret
 
 max_rows: 1000
-timeout_seconds: 60
+# Also limit the size of the rows returned, as JSON.
+max_result_bytes: 200000
+# Queries that take longer are cancelled in Drill.
+timeout_seconds: 300
 
 # Plugins permitted to accept CTAS / CREATE VIEW / DROP. Empty means no writes.
 writable_plugins: []

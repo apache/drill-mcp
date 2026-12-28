@@ -231,6 +231,41 @@ class TestOnlyCheckedTextReachesDrill:
         assert self.sent("/* SELECT 1 */") is None
 
 
+class TestResultSizeLimit:
+    @staticmethod
+    def run(rows, **overrides):
+        client = MagicMock()
+        client.query.return_value = QueryResult(["a"], rows, "q1", False)
+        return make_tools(client, **overrides).run_query("SELECT 1")
+
+    def test_rows_stop_at_the_byte_limit(self):
+        result = self.run([{"a": "x" * 100}] * 50, max_result_bytes=1000)
+        assert 0 < len(result["rows"]) < 10
+        assert result["truncated"] is True
+        assert "1000 bytes" in result["note"]
+
+    def test_size_is_measured_in_bytes_not_characters(self):
+        ascii_rows = self.run([{"a": "x" * 100}] * 50, max_result_bytes=1000)["rows"]
+        wide_rows = self.run([{"a": "é" * 100}] * 50, max_result_bytes=1000)["rows"]
+        assert len(wide_rows) < len(ascii_rows)
+
+    def test_one_oversized_row_is_explained_rather_than_looking_empty(self):
+        result = self.run([{"a": "x" * 5000}], max_result_bytes=1000)
+        assert result["rows"] == []
+        assert result["truncated"] is True
+        assert "first row" in result["note"]
+
+    def test_small_results_are_untouched(self):
+        result = self.run([{"a": 1}, {"a": 2}])
+        assert len(result["rows"]) == 2
+        assert result["truncated"] is False
+        assert "note" not in result
+
+    def test_values_json_cannot_encode_do_not_fail(self):
+        # JDBC can return dates and decimals.
+        assert len(self.run([{"a": object()}])["rows"]) == 1
+
+
 class TestVerboseErrors:
     TEXT = "VALIDATION ERROR: Object 'payroll' not found near 'Sheri Nowmer'"
 

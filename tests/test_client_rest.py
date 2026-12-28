@@ -17,6 +17,7 @@
 # License.
 #
 
+import json
 import sys
 import types
 
@@ -181,6 +182,55 @@ class TestQuery:
         with pytest.raises(DrillError, match="no such table"):
             make_client().query("SELECT * FROM nope", max_rows=10)
 
+    @staticmethod
+    def _mock_timed_out_query(cancel):
+        """Drill never answers the query, but lists it as running."""
+        sent = {}
+
+        def never_answers(request):
+            sent["query"] = json.loads(request.content)["query"]
+            raise httpx.ReadTimeout("slow")
+
+        def running(request):
+            return httpx.Response(
+                200,
+                json={
+                    "runningQueries": [
+                        {"queryId": "other", "query": "SELECT 1"},
+                        {"queryId": "mine", "query": sent["query"][:60]},
+                    ]
+                },
+            )
+
+        respx.post(f"{BASE}/query.json").mock(side_effect=never_answers)
+        respx.get(f"{BASE}/profiles.json").mock(side_effect=running)
+        return respx.get(url__startswith=f"{BASE}/profiles/cancel/").mock(
+            side_effect=cancel
+        )
+
+    @respx.mock
+    def test_a_timed_out_query_is_cancelled(self):
+        route = self._mock_timed_out_query([httpx.Response(200, text="Cancelled")])
+        with pytest.raises(DrillError, match="timed out after 300s and was cancelled"):
+            make_client().query("SELECT 1", max_rows=10)
+        assert [call.request.url.path for call in route.calls] == [
+            "/profiles/cancel/mine"
+        ]
+
+    @respx.mock
+    def test_an_unreachable_drill_is_not_reported_as_a_slow_query(self):
+        respx.post(f"{BASE}/query.json").mock(side_effect=httpx.ConnectTimeout("x"))
+        with pytest.raises(DrillError, match="could not reach Drill") as info:
+            make_client().query("SELECT 1", max_rows=10)
+        assert "300" not in str(info.value)
+        assert len(respx.calls) == 1  # nothing to cancel
+
+    @respx.mock
+    def test_a_failed_cancellation_is_reported(self):
+        self._mock_timed_out_query([httpx.Response(500, text="nope")])
+        with pytest.raises(DrillError, match="may still be running"):
+            make_client().query("SELECT 1", max_rows=10)
+
     @respx.mock
     def test_failure_reported_with_http_200_is_an_error(self):
         # Drill streams its response, so a failed query still arrives as 200.
@@ -288,6 +338,7 @@ class TestQuery:
     @respx.mock
     def test_timeout_is_reported_clearly(self):
         respx.post(f"{BASE}/query.json").mock(side_effect=httpx.ReadTimeout("slow"))
+        respx.get(f"{BASE}/profiles.json").mock(side_effect=httpx.ReadTimeout("slow"))
         with pytest.raises(DrillError, match="timed out"):
             make_client().query("SELECT 1", max_rows=1)
 

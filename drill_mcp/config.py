@@ -46,12 +46,13 @@ _ENV_MAP = {
     "DRILL_USER": "user",
     "DRILL_PASSWORD": "password",
     "DRILL_MAX_ROWS": "max_rows",
+    "DRILL_MAX_RESULT_BYTES": "max_result_bytes",
     "DRILL_TIMEOUT_SECONDS": "timeout_seconds",
     "DRILL_JDBC_DRIVER_PATH": "jdbc_driver_path",
     "DRILL_VERBOSE_ERRORS": "verbose_errors",
 }
 
-_INT_FIELDS = {"max_rows", "timeout_seconds"}
+_INT_FIELDS = {"max_rows", "max_result_bytes", "timeout_seconds"}
 
 
 class Config(BaseModel):
@@ -63,7 +64,8 @@ class Config(BaseModel):
     user: str | None = None
     password: str | None = None
     max_rows: int = Field(default=1000, gt=0)
-    timeout_seconds: int = Field(default=60, gt=0)
+    max_result_bytes: int = Field(default=200_000, gt=0)
+    timeout_seconds: int = Field(default=300, gt=0)
     writable_plugins: list[str] = Field(default_factory=list)
     hidden_schemas: list[str] = Field(default_factory=list)
     jdbc_driver_path: str | None = None
