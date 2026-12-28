@@ -39,6 +39,7 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.dialects.dialect import Dialect
 from sqlglot.dialects.drill import Drill
+from sqlglot.tokens import TokenType
 
 
 class _DrillLexer(Drill):
@@ -65,6 +66,12 @@ class _CommentLexer(_DrillLexer):
     class Tokenizer(_DrillLexer.Tokenizer):
         COMMANDS: ClassVar = set()
 
+
+# Characters ordinary Drill SQL never needs outside a string or quoted
+# identifier, and which sqlglot and Drill may read differently: `//` comments,
+# JDBC escapes and template braces, double quotes, control characters, and
+# whitespace Drill does not recognise.
+_UNUSUAL = re.compile(r'//|[{}"#\\]|[^\S \t\r\n\f]|[\x00-\x08\x0e-\x1f\x7f]')
 
 # Commands sqlglot does not model as expressions, but which cannot write.
 # EXPLAIN is handled separately (see _check_write): it is not blanket-safe
@@ -182,17 +189,22 @@ def check(sql: str, policy: Policy) -> str:
     Callers must run the returned text, never the original. It is the text that
     was checked, with comments removed: sqlglot and Drill disagree on where some
     comments end, so a comment to one can be a statement to the other.
+
+    A query comes back in parentheses. Drill accepts only a query after an
+    opening parenthesis, so a write the guard failed to see is a syntax error.
     """
-    sql = _strip_comments(sql)
-    _check(sql, policy, depth=0)
-    return sql
+    sql = _normalize(sql)
+    statement = _check(sql, policy, depth=0)
+    return f"({sql})" if isinstance(statement, exp.Query) else sql
 
 
-def _strip_comments(sql: str) -> str:
+def _normalize(sql: str) -> str:
     """Rebuild `sql` from its tokens, dropping whatever sqlglot calls a comment.
 
     Tokens and the whitespace between them are copied verbatim. A gap that held
     a comment becomes one space, so its neighbours cannot join into a new token.
+    Trailing semicolons, which Drill's REST API rejects, are dropped too.
+    Raises PolicyError on any `_UNUSUAL` text outside a literal.
     """
     try:
         tokens = Dialect.get_or_raise(_CommentLexer).tokenize(sql)
@@ -202,17 +214,30 @@ def _strip_comments(sql: str) -> str:
             f"could not parse SQL, so it cannot be checked against policy and is rejected: {exc}"
         ) from exc
 
-    parts = []
+    while tokens and tokens[-1].token_type is TokenType.SEMICOLON:
+        tokens.pop()
+
+    parts: list[str] = []
+    code: list[str] = []  # the same text with literals blanked out
     end = 0
     for token in tokens:
         gap = sql[end : token.start]
-        parts.append(gap if gap.isspace() or not gap else " ")
+        gap = gap if gap.isspace() or not gap else " "
         end = token.end + 1
-        parts.append(sql[token.start : end])
+        text = sql[token.start : end]
+        parts += gap, text
+        code += gap, " " if text[-1] in "'`" else text
+
+    unusual = _UNUSUAL.search("".join(code))
+    if unusual:
+        raise PolicyError(
+            f"{unusual.group()!r} is not permitted outside a string or a "
+            "backtick-quoted identifier"
+        )
     return "".join(parts).strip()
 
 
-def _check(sql: str, policy: Policy, depth: int) -> None:
+def _check(sql: str, policy: Policy, depth: int) -> exp.Expr:
     if not sql or not sql.strip():
         raise PolicyError("empty SQL statement")
 
@@ -237,6 +262,7 @@ def _check(sql: str, policy: Policy, depth: int) -> None:
     statement = statements[0]
     _check_hidden(statement, policy)
     _check_write(statement, policy, depth)
+    return statement
 
 
 def _check_write(statement: exp.Expr, policy: Policy, depth: int) -> None:

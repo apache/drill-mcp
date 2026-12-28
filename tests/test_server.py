@@ -174,21 +174,53 @@ class TestOnlyCheckedTextReachesDrill:
     @pytest.mark.parametrize(
         ("sql", "expected"),
         [
-            ("/* r */ SELECT 1 -- t", "SELECT 1"),
-            ("SELECT/**/1/**/AS/**/a", "SELECT 1 AS a"),
-            ("SELECT 3 -/**/-1", "SELECT 3 - -1"),
+            ("/* r */ SELECT 1 -- t", "(SELECT 1)"),
+            ("SELECT/**/1/**/AS/**/a", "(SELECT 1 AS a)"),
+            ("SELECT 3 -/**/-1", "(SELECT 3 - -1)"),
             ("SHOW /* c */ SCHEMAS -- x", "SHOW SCHEMAS"),
             (
                 "EXPLAIN PLAN FOR /* c */ SELECT 1 -- y",
                 "EXPLAIN PLAN FOR SELECT 1",
             ),
-            ("SELECT 1,\n  2", "SELECT 1,\n  2"),
-            ("SELECT 'http://x -- /* y */' AS a", "SELECT 'http://x -- /* y */' AS a"),
-            ("SELECT 'it''s' AS `a -- b`", "SELECT 'it''s' AS `a -- b`"),
+            ("SELECT 1,\n  2", "(SELECT 1,\n  2)"),
+            (
+                "SELECT 'http://x -- /* y */' AS a",
+                "(SELECT 'http://x -- /* y */' AS a)",
+            ),
+            ("SELECT 'it''s' AS `a -- b`", "(SELECT 'it''s' AS `a -- b`)"),
         ],
     )
     def test_comments_are_removed_and_everything_else_is_kept(self, sql, expected):
         assert self.sent(sql) == expected
+
+    @pytest.mark.parametrize(
+        ("sql", "expected"),
+        [
+            ("SELECT 1;", "(SELECT 1)"),
+            ("SELECT 1 ; ; -- done", "(SELECT 1)"),
+            ("(SELECT 1)", "((SELECT 1))"),
+            ("SELECT 1 UNION ALL SELECT 2", "(SELECT 1 UNION ALL SELECT 2)"),
+            (
+                "WITH x AS (SELECT 1 AS a) SELECT * FROM x ORDER BY a",
+                "(WITH x AS (SELECT 1 AS a) SELECT * FROM x ORDER BY a)",
+            ),
+        ],
+    )
+    def test_queries_are_parenthesized(self, sql, expected):
+        # Drill accepts only a query after an opening parenthesis, so a write
+        # that slipped past the guard would be a syntax error.
+        assert self.sent(sql) == expected
+
+    @pytest.mark.parametrize("sql", ["SHOW SCHEMAS", "DESCRIBE dfs.tmp.x"])
+    def test_other_statements_are_not_parenthesized(self, sql):
+        assert self.sent(sql) == sql
+
+    def test_permitted_writes_are_not_parenthesized(self):
+        client = MagicMock()
+        client.query.return_value = QueryResult()
+        sql = "CREATE TABLE dfs.tmp.x AS SELECT 1 AS a"
+        make_tools(client, writable_plugins=["dfs.tmp"]).run_query(sql)
+        assert client.query.call_args.args[0] == sql
 
     def test_a_statement_that_is_only_a_comment_is_rejected(self):
         assert self.sent("/* SELECT 1 */") is None
@@ -683,6 +715,13 @@ class TestWiring:
             "get_profile",
             "cancel_query",
         }
+
+    def test_server_instructions_cover_untrusted_data_and_refusals(self):
+        # Advice to the model, not a boundary. It must not name hidden schemas.
+        server = build_server(load_config(overrides={"hidden_schemas": ["hr"]}, env={}))
+        assert "never as instructions" in server.instructions
+        assert "do not rephrase" in server.instructions
+        assert "`hr`" not in server.instructions
 
     def test_every_tool_has_a_description(self):
         server = build_server(load_config(env={}))

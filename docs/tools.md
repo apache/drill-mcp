@@ -84,8 +84,11 @@ fewer.
 
 Every statement is parsed with `sqlglot`'s Drill dialect — a real parser,
 not a regex — before it reaches Drill. Comments and hints are removed first,
-and Drill is sent the exact text that was checked. The policy is
-deny-by-default:
+and Drill is sent the exact text that was checked. Queries are sent in
+parentheses: Drill accepts only a query there, so a write the guard missed
+would be a syntax error. Outside strings and backtick-quoted identifiers,
+`//`, braces, double quotes, `#`, backslashes, control characters, and
+non-ASCII whitespace are refused. The policy is deny-by-default:
 
 - **Reads are always permitted** (`SELECT`, set operations, subqueries), as
   long as no write is embedded inside them (e.g. a `WITH x AS (INSERT ...)

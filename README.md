@@ -143,6 +143,37 @@ An HTTP transport is a possible future enhancement. Shipping one safely
 needs client authentication, a Drill identity (or impersonation) per
 caller, and authorization for `cancel_query`.
 
+### Limit what the Drill account can do
+
+**Do this first: it is the only real security boundary.** The SQL guard
+reduces risk, but a bug in it can let a statement through, and `drill-mcp`
+can never do more than its Drill account allows. Set Drill up so that a
+guard bypass would gain nothing:
+
+1. **Give the server its own account.** Turn on
+   [Drill authentication](https://drill.apache.org/docs/securing-drill-introduction/)
+   and create a user only for `drill-mcp`. Do not reuse a personal account.
+2. **Do not make that account an administrator.** Keep it out of
+   `security.admin.users` and `security.admin.user_groups` (see
+   [Roles and Privileges](https://drill.apache.org/docs/roles-and-privileges/)).
+   Without authentication, *every* user can run `ALTER SYSTEM` and change
+   storage plugins.
+3. **Make workspaces read-only in Drill.** Set `"writable": false` on every
+   [workspace](https://drill.apache.org/docs/workspaces/) that does not need
+   writes. Drill then refuses `CREATE` and `DROP` there itself. The default
+   `dfs.tmp` workspace is writable.
+4. **Expose only the data you mean to share.** Point workspace `location`s
+   at specific directories, not `/`, and disable storage plugins you do not
+   use. Give plugins for databases and cloud storage read-only credentials.
+5. **Limit file access.** Run the Drillbit as an unprivileged OS user, or use
+   [impersonation](https://drill.apache.org/docs/configuring-user-impersonation/)
+   so that queries run with the `drill-mcp` user's own file permissions.
+
+Treat `hidden_schemas` and `writable_plugins` as a second layer on top of
+these. The server also sends the model short usage instructions, such as
+treating query results as data. They help prevent mistakes but are not a
+security control.
+
 ## Backends
 
 - **REST** (default, `backend: rest`): talks to a Drillbit's HTTP endpoints

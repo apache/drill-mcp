@@ -535,3 +535,37 @@ class TestGuardLexesLikeDrill:
     )
     def test_ordinary_comments_and_literals_still_permitted(self, sql):
         check(sql, self.HIDDEN)
+
+
+class TestUnusualTokensAreRefused:
+    @pytest.mark.parametrize(
+        "sql",
+        [
+            "SHOW TABLES // x",
+            "EXPLAIN PLAN FOR SELECT 1 // x",
+            "SELECT {fn UCASE('a')} AS a",
+            'SELECT "a" FROM dfs.tmp.x',
+            "SELECT 1 # x",
+            "SELECT 1 \\ x",
+            "SELECT\u00a01",
+            "SELECT\u20281",
+            "SELECT 1 \x00",
+            "SHOW \x0b SCHEMAS",
+        ],
+    )
+    def test_refused_outside_a_literal(self, sql):
+        with pytest.raises(PolicyError, match="is not permitted outside"):
+            check(sql, CLOSED)
+
+    @pytest.mark.parametrize(
+        "sql",
+        [
+            "SELECT 'https://x/{id}#\"y\"\\\u00a0' AS a",
+            "SELECT * FROM dfs.`C:\\data//{x}#1.csv`",
+            "SELECT 8 / 2 AS a, t.x[0] FROM dfs.tmp.t t WHERE a <> 1 AND b != 2",
+            "SELECT a\r\n\t FROM dfs.tmp.x",
+            "SELECT prénom FROM dfs.tmp.x",
+        ],
+    )
+    def test_permitted_in_literals_and_ordinary_sql(self, sql):
+        check(sql, CLOSED)
