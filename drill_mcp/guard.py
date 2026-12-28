@@ -78,6 +78,11 @@ _UNUSUAL = re.compile(r'//|[{}"#\\]|[^\S \t\r\n\f]|[\x00-\x08\x0e-\x1f\x7f]')
 # because its body can itself be a write.
 _SAFE_COMMANDS = {"SHOW", "DESCRIBE", "DESC"}
 
+# The only `sys` tables a query may read. The rest are refused, including any a
+# future Drill adds: `boot` holds passwords and tokens from Drill's config, and
+# `profiles_json` returns other users' queries without redaction.
+_SYSTEM_TABLES = {"version", "drillbits", "memory", "options", "functions"}
+
 _READ_TYPES = (
     exp.Select,
     exp.Union,
@@ -261,6 +266,7 @@ def _check(sql: str, policy: Policy, depth: int) -> exp.Expr:
 
     statement = statements[0]
     _check_hidden(statement, policy)
+    _check_system(statement, policy)
     _check_write(statement, policy, depth)
     return statement
 
@@ -367,6 +373,23 @@ def _table_function_prefix(table: exp.Table) -> str | None:
     if not all(isinstance(part, exp.Identifier) for part in parts):
         return None
     return ".".join(part.name for part in reversed(parts))
+
+
+def _check_system(statement: exp.Expr, policy: Policy) -> None:
+    """Refuse the system tables that expose secrets or hidden schemas."""
+    for table in statement.find_all(exp.Table):
+        prefix = _schema_prefix(table) or _table_function_prefix(table) or ""
+        schema = prefix.split(".")[0].lower()
+        if schema == "sys" and table.name.lower() not in _SYSTEM_TABLES:
+            raise PolicyError(
+                "this system table is not permitted; only these are: "
+                + ", ".join(f"sys.{name}" for name in sorted(_SYSTEM_TABLES))
+            )
+        if schema == "information_schema" and policy.hidden_schemas:
+            raise PolicyError(
+                "INFORMATION_SCHEMA cannot be queried while schemas are hidden by "
+                "configuration; use list_schemas, list_tables or describe_table"
+            )
 
 
 def _check_hidden(statement: exp.Expr, policy: Policy) -> None:

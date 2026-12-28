@@ -36,6 +36,9 @@ report.
   reaching a hidden schema through a form the guard fails to recognise is a
   bug in the guard, whatever the spelling: a table function, an EXPLAIN, a
   CTE, a subquery, a quoting trick, or a Drill syntax we have not seen yet.
+- **System tables are an allowlist.** A query reads only `sys.version`,
+  `sys.drillbits`, `sys.memory`, `sys.options`, and `sys.functions`, and
+  reads `INFORMATION_SCHEMA` only when no schema is hidden.
 - **One statement per call**, decided by a real parser rather than a regex.
 - **Anything that fails to parse is refused**, tokenizer failures included.
   The guard fails closed: when it cannot resolve what a statement reaches,

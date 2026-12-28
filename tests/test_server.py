@@ -29,7 +29,13 @@ from drill_mcp.client_rest import (
     RestClient,
 )
 from drill_mcp.config import load_config
-from drill_mcp.server import DrillTools, ToolError, build_client, build_server
+from drill_mcp.server import (
+    DrillTools,
+    ToolError,
+    _parse_args,
+    build_client,
+    build_server,
+)
 
 
 def make_tools(client=None, **overrides):
@@ -878,6 +884,13 @@ class TestWiring:
             assert not (params & credential_words), (
                 f"{tool.name} accepts {params & credential_words}"
             )
+
+
+class TestArguments:
+    def test_max_result_bytes_flag_reaches_the_config(self):
+        args = _parse_args(["--max-result-bytes", "5000"])
+        assert args.max_result_bytes == 5000
+        assert _parse_args([]).max_result_bytes is None
 
 
 class TestMain:

@@ -569,3 +569,54 @@ class TestUnusualTokensAreRefused:
     )
     def test_permitted_in_literals_and_ordinary_sql(self, sql):
         check(sql, CLOSED)
+
+
+class TestSystemTables:
+    HIDDEN = Policy(hidden_schemas=("hr",))
+
+    @pytest.mark.parametrize("policy", [CLOSED, HIDDEN])
+    @pytest.mark.parametrize(
+        "table", ["version", "drillbits", "memory", "options", "functions", "`OPTIONS`"]
+    )
+    def test_known_safe_tables_are_permitted(self, table, policy):
+        check(f"SELECT * FROM sys.{table}", policy)
+
+    @pytest.mark.parametrize(
+        "sql",
+        [
+            "SELECT * FROM sys.boot",
+            "SELECT * FROM SYS.`Boot`",
+            "SELECT * FROM sys.profiles",
+            "SELECT json FROM sys.profiles_json",
+            "SELECT * FROM sys.connections",
+            "SELECT * FROM sys.threads",
+            "SELECT * FROM sys.added_in_a_future_release",
+            "SELECT * FROM sys.version, sys.boot",
+            "SELECT (SELECT max(string_val) FROM sys.boot) AS a FROM dfs.tmp.x",
+            "WITH b AS (SELECT * FROM sys.boot) SELECT * FROM b",
+            "EXPLAIN PLAN FOR SELECT * FROM sys.boot",
+            "DESCRIBE sys.boot",
+            "SELECT * FROM table(sys.boot(type => 'text'))",
+        ],
+    )
+    def test_other_system_tables_are_refused(self, sql):
+        with pytest.raises(PolicyError, match="system table"):
+            check(sql, CLOSED)
+
+    @pytest.mark.parametrize(
+        "sql",
+        [
+            "SELECT * FROM INFORMATION_SCHEMA.SCHEMATA",
+            "SELECT * FROM information_schema.`TABLES`",
+            "SELECT 1 AS a FROM dfs.tmp.x UNION SELECT 1 FROM INFORMATION_SCHEMA.VIEWS",
+        ],
+    )
+    def test_information_schema_is_refused_only_when_a_schema_is_hidden(self, sql):
+        check(sql, CLOSED)
+        with pytest.raises(PolicyError, match="list_schemas"):
+            check(sql, self.HIDDEN)
+
+    def test_similar_names_elsewhere_are_unaffected(self):
+        check("SELECT * FROM dfs.tmp.boot", self.HIDDEN)
+        check("SELECT * FROM dfs.sys.boot", self.HIDDEN)
+        check("SELECT * FROM boot", self.HIDDEN)

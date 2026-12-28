@@ -390,6 +390,12 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--auth", choices=["none", "basic", "kerberos"])
     parser.add_argument("--max-rows", type=int, dest="max_rows")
     parser.add_argument(
+        "--max-result-bytes",
+        type=int,
+        dest="max_result_bytes",
+        help="cap the size of the rows a query returns (default: 200000)",
+    )
+    parser.add_argument(
         "--writable-plugin",
         action="append",
         dest="writable_plugins",

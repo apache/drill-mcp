@@ -106,6 +106,9 @@ non-ASCII whitespace are refused. The policy is deny-by-default:
   `schema.` prefix) is always rejected, since there is nothing to check it
   against. `CREATE`/`DROP` of anything other than `TABLE`/`VIEW` (e.g. a
   schema or function) is rejected outright.
+- **System tables are restricted.** Only `sys.version`, `sys.drillbits`,
+  `sys.memory`, `sys.options`, and `sys.functions` can be queried.
+  `INFORMATION_SCHEMA` is refused when `hidden_schemas` is not empty.
 - **`INSERT`, `UPDATE`, `DELETE`, `MERGE`, `ALTER`, `USE`, `REFRESH`** are
   always rejected — `writable_plugins` has no effect on them. There is no
   configuration path that permits them.

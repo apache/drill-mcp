@@ -110,6 +110,11 @@ Full parameters, return shapes, errors, and per-tool surprises are in
   Hiding `INFORMATION_SCHEMA` does not break the metadata tools, which
   query it internally regardless and simply omit hidden entries from their
   output.
+- **System tables are restricted.** Queries can read only `sys.version`,
+  `sys.drillbits`, `sys.memory`, `sys.options`, and `sys.functions`. Others
+  can expose passwords from Drill's configuration or other users' queries.
+  When any schema is hidden, `INFORMATION_SCHEMA` is refused as well, because
+  it names every schema. The metadata tools keep working in both cases.
 - **Secrets are always redacted** from `list_storage_plugins` output. This
   is not configurable off.
 - **Results are capped** by `max_rows` and `max_result_bytes`; a caller may lower the cap for a

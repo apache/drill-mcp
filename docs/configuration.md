@@ -46,7 +46,7 @@ validation, and a value that cannot be parsed as an integer is a
 | `user` | string or null | `null` | `DRILL_USER` | *(none)* |
 | `password` | string or null | `null` | `DRILL_PASSWORD` | *(none)* |
 | `max_rows` | integer > 0 | `1000` | `DRILL_MAX_ROWS` | `--max-rows` |
-| `max_result_bytes` | integer > 0 | `200000` | `DRILL_MAX_RESULT_BYTES` | *(none)* |
+| `max_result_bytes` | integer > 0 | `200000` | `DRILL_MAX_RESULT_BYTES` | `--max-result-bytes` |
 | `timeout_seconds` | integer > 0 | `300` | `DRILL_TIMEOUT_SECONDS` | *(none)* |
 | `writable_plugins` | list of strings | `[]` | *(none)* | `--writable-plugin` (repeatable) |
 | `hidden_schemas` | list of strings | `[]` | *(none)* | `--hidden-schema` (repeatable) |
@@ -80,10 +80,6 @@ Controls how much of a Drill error the model sees.
 
 Messages written by `drill-mcp` itself, such as policy refusals and timeouts,
 are always shown in full.
-
-Drill also exposes query profiles as a table, `sys.profiles_json`. When
-`verbose_errors` is off, add `sys` to `hidden_schemas` so that error text
-cannot be read from there.
 
 ### `timeout_seconds`
 
