@@ -94,6 +94,18 @@ class DrillError(Exception):
     """Any failure talking to Drill: connection, auth, or query error."""
 
 
+class DrillReportedError(DrillError):
+    """A failure whose text was written by Drill or its driver, not by us.
+
+    That text can contain data: a failed cast quotes the value it choked on.
+    The server shows it to the model only when `verbose_errors` is on.
+    """
+
+    def __init__(self, message: str, query_id: str | None = None) -> None:
+        super().__init__(message)
+        self.query_id = query_id
+
+
 @dataclass
 class QueryResult:
     columns: list[str] = field(default_factory=list)
@@ -408,10 +420,9 @@ def _probe_columns(
     A probe FAILURE is left to propagate unchanged, exactly like
     `_describe_columns` and `fetch_plugin_type`: Drill's error text (a
     missing table, a permissions failure, a genuine data error) is what a
-    caller needs to tell those apart and correct the request. Confirmed with
-    the Drill maintainer that Drill's own errors do not embed cell content,
-    so there is nothing here for a probe-specific failure path to guard
-    against.
+    caller needs to tell those apart and correct the request. That text can
+    contain cell values, so it is raised as a `DrillReportedError` and the
+    server decides, by `verbose_errors`, whether the model sees it.
     """
     if plugin_type == "mongo":
         # MongoDB collection names CAN contain dots (e.g. "logs.2024"); this
@@ -587,7 +598,7 @@ class RestClient:
                 f"for user {self._config.user!r}"
             )
         if response.status_code >= 400:
-            raise DrillError(_error_text(response))
+            raise DrillReportedError(_error_text(response))
         return response
 
     # -- queries -----------------------------------------------------------
@@ -602,7 +613,9 @@ class RestClient:
         # Drill streams the response, so a query that fails still returns HTTP
         # 200. Without this check it would look like a query with no rows.
         if payload.get("errorMessage") or payload.get("queryState") in _FAILED_STATES:
-            raise DrillError(self._failure_reason(payload))
+            raise DrillReportedError(
+                self._failure_reason(payload), query_id=payload.get("queryId")
+            )
         rows = payload.get("rows") or []
         truncated = max_rows > 0 and len(rows) >= max_rows
         # Defense in depth: `autoLimit` asks Drill to cap rows server-side,

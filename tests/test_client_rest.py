@@ -792,11 +792,8 @@ class TestFilePluginMetadata:
         # Drill's own error text is what a caller needs to tell a missing
         # table, a permissions failure, and a genuine data error apart, and
         # to correct the request -- so the probe path propagates it exactly
-        # like `_describe_columns` and `fetch_plugin_type` already do. (An
-        # earlier version of this code suppressed it here on the theory that
-        # Drill's error text could embed sampled cell content; the Drill
-        # maintainer confirmed that premise was wrong, so this test protects
-        # the opposite property.)
+        # like `_describe_columns` and `fetch_plugin_type` already do. Whether
+        # the model sees it is decided in one place, by `verbose_errors`.
         respx.post(f"{BASE}/query.json").mock(
             side_effect=[
                 self._schemata("file"),

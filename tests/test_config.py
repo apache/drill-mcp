@@ -122,3 +122,22 @@ def test_a_non_string_password_does_not_appear_in_the_error_message():
     with pytest.raises(ConfigError) as exc:
         load_config(env={}, overrides={"password": 12345})
     assert "12345" not in str(exc.value)
+
+
+def test_verbose_errors_is_off_by_default():
+    assert load_config(env={}).verbose_errors is False
+
+
+def test_verbose_errors_from_file_env_and_override(tmp_path):
+    path = tmp_path / "drill.yaml"
+    path.write_text("verbose_errors: true\n")
+    assert load_config(str(path), env={}).verbose_errors is True
+    env = {"DRILL_VERBOSE_ERRORS": "false"}
+    assert load_config(str(path), env=env).verbose_errors is False
+    overrides = {"verbose_errors": True}
+    assert load_config(str(path), env=env, overrides=overrides).verbose_errors is True
+
+
+def test_verbose_errors_must_be_a_boolean():
+    with pytest.raises(ConfigError, match="verbose_errors"):
+        load_config(env={"DRILL_VERBOSE_ERRORS": "loud"})

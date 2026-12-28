@@ -22,7 +22,12 @@ from unittest.mock import MagicMock
 import pytest
 
 from drill_mcp.client_jdbc import JdbcClient
-from drill_mcp.client_rest import DrillError, QueryResult, RestClient
+from drill_mcp.client_rest import (
+    DrillError,
+    DrillReportedError,
+    QueryResult,
+    RestClient,
+)
 from drill_mcp.config import load_config
 from drill_mcp.server import DrillTools, ToolError, build_client, build_server
 
@@ -224,6 +229,82 @@ class TestOnlyCheckedTextReachesDrill:
 
     def test_a_statement_that_is_only_a_comment_is_rejected(self):
         assert self.sent("/* SELECT 1 */") is None
+
+
+class TestVerboseErrors:
+    TEXT = "VALIDATION ERROR: Object 'payroll' not found near 'Sheri Nowmer'"
+
+    def failing_tools(self, exc, **overrides):
+        client = MagicMock()
+        client.query.side_effect = exc
+        client.schemas.side_effect = exc
+        client.tables.side_effect = exc
+        client.columns.side_effect = exc
+        return make_tools(client, **overrides)
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda t: t.run_query("SELECT 1"),
+            lambda t: t.list_schemas(),
+            lambda t: t.list_tables("dfs"),
+            lambda t: t.describe_table("dfs", "x"),
+        ],
+    )
+    def test_by_default_only_the_type_and_query_id_reach_the_model(self, call, caplog):
+        tools = self.failing_tools(DrillReportedError(self.TEXT, query_id="q-1"))
+        with pytest.raises(ToolError) as info:
+            call(tools)
+        assert "VALIDATION ERROR" in str(info.value)
+        assert "q-1" in str(info.value)
+        assert "payroll" not in str(info.value)
+        assert "Sheri" not in str(info.value)
+        # The operator still gets the whole thing.
+        assert self.TEXT in caplog.text
+
+    def test_verbose_errors_passes_drills_text_through(self):
+        tools = self.failing_tools(DrillReportedError(self.TEXT), verbose_errors=True)
+        with pytest.raises(ToolError) as info:
+            tools.run_query("SELECT 1")
+        assert str(info.value) == self.TEXT
+
+    @pytest.mark.parametrize(
+        ("text", "kind"),
+        [
+            ("NumberFormatException: Sheri Nowmer", "NumberFormatException"),
+            ("java.sql.SQLException: PARSE ERROR: x", "PARSE ERROR"),
+            ("Sheri Nowmer", None),
+            ("SECRET ERROR: x", None),
+        ],
+    )
+    def test_only_a_recognised_error_type_is_shown(self, text, kind):
+        with pytest.raises(ToolError) as info:
+            self.failing_tools(DrillReportedError(text)).run_query("SELECT 1")
+        message = str(info.value)
+        assert "Sheri" not in message and "SECRET" not in message
+        assert kind is None or kind in message
+
+    def test_messages_written_by_this_server_are_always_shown(self):
+        tools = self.failing_tools(DrillError("request timed out after 60s"))
+        with pytest.raises(ToolError, match="timed out after 60s"):
+            tools.run_query("SELECT 1")
+
+    @pytest.mark.parametrize("verbose", [False, True])
+    def test_profiles_follow_the_same_setting(self, verbose):
+        client = MagicMock()
+        client.profile.return_value = {
+            "state": 4,
+            "query": "SELECT 1",
+            "error": self.TEXT,
+            "verboseError": self.TEXT,
+            "fragmentProfile": [{"minorFragmentProfile": [{"error": self.TEXT}]}],
+        }
+        client.profiles.return_value = [{"queryId": "q", "error": self.TEXT}]
+        tools = make_tools(client, verbose_errors=verbose)
+        profile = tools.get_profile("q")
+        assert ("Sheri" in str(profile)) is verbose
+        assert ("Sheri" in str(tools.list_profiles())) is verbose
+        assert profile["state"] == 4
 
 
 class TestListSchemas:

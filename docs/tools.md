@@ -4,9 +4,9 @@ All nine tools registered by `drill-mcp` (see
 [`drill_mcp/server.py`](../drill_mcp/server.py)). Every tool raises a single
 exception type, `ToolError`, to the MCP client — never a raw traceback, never
 an unrelated Python exception. `ToolError`'s message is the only thing a
-model sees; where the underlying failure is Drill's own error text, that
-text is passed through (and truncated at 2000 characters — see
-[`client_rest.py`](../drill_mcp/client_rest.py)`_error_text`).
+model sees. For a failure reported by Drill, it names only the error type and
+query id unless [`verbose_errors`](configuration.md#verbose_errors) is on, in
+which case it is Drill's own text, truncated at 2000 characters.
 
 Five of the nine tools (`list_storage_plugins`, `cluster_status`,
 `list_profiles`, `get_profile`, `cancel_query`) are **management tools**:
@@ -72,8 +72,9 @@ through JDBC even independent of their REST-only restriction.
 - Any policy rejection (see "Safety" below) — message explains which rule
   was violated (unwritable plugin, hidden schema, multiple statements,
   disallowed statement type, unparseable SQL).
-- Drill's own error text (e.g. `VALIDATION ERROR: no such table`), passed
-  through from `DrillError` unchanged, truncated at 2000 characters.
+- A Drill error. By default this names only the error type and query id. With
+  [`verbose_errors`](configuration.md#verbose_errors) on, it is Drill's own
+  text (e.g. `VALIDATION ERROR: no such table`), truncated at 2000 characters.
 
 **Row cap.** The effective cap is `min(max_rows, config.max_rows)` when
 `max_rows` is a positive integer, otherwise `config.max_rows`. A caller
@@ -181,7 +182,8 @@ Lists every schema visible on the cluster, minus any matching
 
 `type` is Drill's `INFORMATION_SCHEMA.SCHEMATA.TYPE` column, unmodified.
 
-**Errors:** Drill's own error text on a connection or query failure.
+**Errors:** a connection or query failure, with detail controlled by
+[`verbose_errors`](configuration.md#verbose_errors).
 
 ---
 
@@ -230,7 +232,7 @@ and `type` is whatever `TABLE_TYPE` reports (typically `TABLE` or `VIEW`).
 
 - `schema '<x>' is hidden by configuration` — `schema` matches a
   `hidden_schemas` entry. Refused before any query is issued.
-- Drill's own error text otherwise.
+- A Drill error (see [`verbose_errors`](configuration.md#verbose_errors)) otherwise.
 
 ---
 
@@ -297,9 +299,8 @@ from `INFORMATION_SCHEMA.SCHEMATA` (an extra round trip on every call):
 - `columns could not be determined for `<schema>`.`<table>` because the
   probe returned no rows; the table may be empty.` — dynamic-schema probe
   returned zero rows.
-- Drill's own error text for any other query failure (missing table,
-  permissions, etc.), unmodified — Drill's error text does not embed cell
-  content, so nothing is redacted from it here.
+- A Drill error (see [`verbose_errors`](configuration.md#verbose_errors)) for any other query failure (missing table,
+  permissions, etc.).
 
 ---
 
@@ -348,7 +349,7 @@ returned list entirely, matched on the plugin's `name`.
 
 - `'storage_plugins' needs a REST connection to Drill; the JDBC backend does
   not expose management endpoints` — JDBC backend.
-- Drill's own error text otherwise.
+- A Drill error (see [`verbose_errors`](configuration.md#verbose_errors)) otherwise.
 - A non-dict entry in Drill's plugin list is silently skipped rather than
   raising (defensive, in case Drill's REST response is malformed).
 
@@ -379,7 +380,7 @@ responses into one dict (`/status.json`'s keys win on any name collision):
 
 - `'cluster_status' needs a REST connection to Drill; the JDBC backend does
   not expose management endpoints` — JDBC backend.
-- Drill's own error text otherwise.
+- A Drill error (see [`verbose_errors`](configuration.md#verbose_errors)) otherwise.
 
 ---
 
@@ -423,7 +424,7 @@ leak out as data in another user's query text:
 - `limit must be an integer` — `limit` was supplied but not an `int` (a
   `bool` is explicitly rejected too, since `bool` is a subclass of `int` in
   Python and `True`/`False` as a row limit would be a confusing accident).
-- Drill's own error text otherwise.
+- A Drill error (see [`verbose_errors`](configuration.md#verbose_errors)) otherwise.
 
 ---
 
@@ -457,7 +458,7 @@ configuration, so this is not returned unmodified.
   `[A-Za-z0-9-]`. Rejected before any request is made.
 - `profile '<id>' references a hidden schema` — the profile's query text
   names a `hidden_schemas` entry.
-- Drill's own error text otherwise (e.g. no profile with that id).
+- A Drill error (see [`verbose_errors`](configuration.md#verbose_errors)) otherwise (e.g. no profile with that id).
 
 ---
 
@@ -485,5 +486,5 @@ through unmodified — not parsed as JSON, not restructured.
   not expose management endpoints` — JDBC backend.
 - `query_id must be a string` — wrong type.
 - `invalid query id: '<x>'` — invalid characters.
-- Drill's own error text otherwise (e.g. the query id does not exist or has
+- A Drill error (see [`verbose_errors`](configuration.md#verbose_errors)) otherwise (e.g. the query id does not exist or has
   already completed).

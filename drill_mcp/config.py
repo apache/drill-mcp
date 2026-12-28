@@ -48,6 +48,7 @@ _ENV_MAP = {
     "DRILL_MAX_ROWS": "max_rows",
     "DRILL_TIMEOUT_SECONDS": "timeout_seconds",
     "DRILL_JDBC_DRIVER_PATH": "jdbc_driver_path",
+    "DRILL_VERBOSE_ERRORS": "verbose_errors",
 }
 
 _INT_FIELDS = {"max_rows", "timeout_seconds"}
@@ -66,6 +67,7 @@ class Config(BaseModel):
     writable_plugins: list[str] = Field(default_factory=list)
     hidden_schemas: list[str] = Field(default_factory=list)
     jdbc_driver_path: str | None = None
+    verbose_errors: bool = False
 
     @model_validator(mode="after")
     def _check_consistency(self) -> Config:

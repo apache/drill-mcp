@@ -34,6 +34,7 @@ from urllib.parse import urlparse
 
 from .client_rest import (
     DrillError,
+    DrillReportedError,
     QueryResult,
     fetch_columns,
     fetch_plugin_type,
@@ -130,7 +131,7 @@ class JdbcClient:
                 jars=[self._config.jdbc_driver_path],
             )
         except Exception as exc:
-            raise DrillError(
+            raise DrillReportedError(
                 f"could not connect to Drill over JDBC: {self._scrub(str(exc))}"
             ) from exc
 
@@ -147,7 +148,7 @@ class JdbcClient:
                 columns = [entry[0] for entry in description]
                 metadata = [_type_name(entry) for entry in description]
         except Exception as exc:
-            raise DrillError(self._scrub(str(exc))) from exc
+            raise DrillReportedError(self._scrub(str(exc))) from exc
         return QueryResult(
             columns=columns,
             # JDBC row tuples are column-aligned by the driver; tolerate a

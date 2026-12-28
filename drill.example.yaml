@@ -41,3 +41,7 @@ hidden_schemas: []
 
 # Required when backend is jdbc.
 # jdbc_driver_path: /opt/drill/jars/jdbc-driver/drill-jdbc-all.jar
+
+# Show the model Drill's full error text. Useful for debugging, but the text can
+# contain data values. When off, details go to the server log instead.
+verbose_errors: false

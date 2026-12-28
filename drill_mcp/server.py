@@ -31,12 +31,13 @@ from __future__ import annotations
 
 import argparse
 import logging
+import re
 import sys
 from typing import TYPE_CHECKING, Any
 
 from mcp.server.mcpserver import MCPServer
 
-from .client_rest import DrillError, RestClient
+from .client_rest import DrillError, DrillReportedError, RestClient
 from .config import Config, ConfigError, load_config
 from .guard import Policy, PolicyError, check, is_show_command, matches_prefix
 from .redact import redact
@@ -47,6 +48,20 @@ if TYPE_CHECKING:
     # of the import graph for the REST-only, JVM-free default install.
     from .client_jdbc import JdbcClient
 
+
+logger = logging.getLogger(__name__)
+
+# The error types Drill defines, or a leading Java exception class name. Only a
+# match is shown when verbose_errors is off, so no other text can slip through.
+_ERROR_TYPES = (
+    re.compile(
+        r"\b(?:CONNECTION|DATA_READ|DATA_WRITE|EXECUTION|FUNCTION|INTERNAL_ERROR"
+        r"|PARSE|PERMISSION|PLAN|RESOURCE|SYSTEM|UNSUPPORTED_OPERATION|VALIDATION)"
+        r" ERROR(?=:)"
+    ),
+    re.compile(r"^[\w.$]+(?:Exception|Error)(?=:)"),
+)
+_ERROR_KEYS = {"error", "verboseError"}
 
 # Advice that MCP clients may show the model. It reduces mistakes; it is not a
 # boundary, because injected text can argue a model out of it. guard.py is.
@@ -86,6 +101,34 @@ class DrillTools:
         self._policy = Policy.from_config(config)
 
     # -- helpers -----------------------------------------------------------
+
+    def _tool_error(self, exc: DrillError) -> ToolError:
+        """What the model is told about a failure; see `verbose_errors`."""
+        if self._config.verbose_errors or not isinstance(exc, DrillReportedError):
+            return ToolError(str(exc))
+        logger.warning("Drill error (query id: %s): %s", exc.query_id, exc)
+        kind = next(filter(None, (p.search(str(exc)) for p in _ERROR_TYPES)), None)
+        return ToolError(
+            f"Drill reported an error (type: {kind.group() if kind else 'unknown'}, "
+            f"query id: {exc.query_id or 'unknown'}). The details are in the "
+            "drill-mcp server log; an operator can turn on verbose_errors to show "
+            "them here."
+        )
+
+    def _hide_errors(self, value: Any) -> Any:
+        """Blank the error text in a profile unless `verbose_errors` is on."""
+        if self._config.verbose_errors:
+            return value
+        if isinstance(value, dict):
+            return {
+                key: "[hidden: verbose_errors is off]"
+                if key in _ERROR_KEYS and item
+                else self._hide_errors(item)
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [self._hide_errors(item) for item in value]
+        return value
 
     def _effective_max_rows(self, requested: int | None) -> int:
         cap = self._config.max_rows
@@ -156,7 +199,7 @@ class DrillTools:
         try:
             result = self._client.query(sql, max_rows=limit)
         except DrillError as exc:
-            raise ToolError(str(exc)) from exc
+            raise self._tool_error(exc) from exc
 
         # SHOW commands are evaluated server-side by Drill, so the guard
         # cannot filter them by rewriting or rejecting the query; their rows
@@ -197,7 +240,7 @@ class DrillTools:
         try:
             schemas = self._client.schemas()
         except DrillError as exc:
-            raise ToolError(str(exc)) from exc
+            raise self._tool_error(exc) from exc
         return [s for s in schemas if self._visible(s.get("name"))]
 
     def list_tables(self, schema: str) -> list[dict[str, Any]]:
@@ -206,7 +249,7 @@ class DrillTools:
         try:
             return self._client.tables(schema)
         except DrillError as exc:
-            raise ToolError(str(exc)) from exc
+            raise self._tool_error(exc) from exc
 
     def describe_table(self, schema: str, table: str) -> list[dict[str, Any]]:
         """List a table's columns with their types and nullability."""
@@ -214,7 +257,7 @@ class DrillTools:
         try:
             return self._client.columns(schema, table)
         except DrillError as exc:
-            raise ToolError(str(exc)) from exc
+            raise self._tool_error(exc) from exc
 
     # -- management tools ---------------------------------------------------
 
@@ -232,7 +275,7 @@ class DrillTools:
         try:
             plugins = self._require_management("storage_plugins")()
         except DrillError as exc:
-            raise ToolError(str(exc)) from exc
+            raise self._tool_error(exc) from exc
         return [
             p for p in plugins if isinstance(p, dict) and self._visible(p.get("name"))
         ]
@@ -242,7 +285,7 @@ class DrillTools:
         try:
             return self._require_management("cluster_status")()
         except DrillError as exc:
-            raise ToolError(str(exc)) from exc
+            raise self._tool_error(exc) from exc
 
     def list_profiles(self, limit: int = 20) -> list[dict[str, Any]]:
         """List recent and running query profiles, newest first."""
@@ -251,8 +294,8 @@ class DrillTools:
         try:
             profiles = self._require_management("profiles")(limit=limit)
         except DrillError as exc:
-            raise ToolError(str(exc)) from exc
-        profiles = redact(profiles)
+            raise self._tool_error(exc) from exc
+        profiles = self._hide_errors(redact(profiles))
         return [
             p
             for p in profiles
@@ -266,10 +309,10 @@ class DrillTools:
         try:
             profile = self._require_management("profile")(query_id)
         except DrillError as exc:
-            raise ToolError(str(exc)) from exc
+            raise self._tool_error(exc) from exc
         if isinstance(profile, dict) and self._profile_mentions_hidden_schema(profile):
             raise ToolError(f"profile {query_id!r} references a hidden schema")
-        return redact(profile)
+        return self._hide_errors(redact(profile))
 
     def cancel_query(self, query_id: str) -> str:
         """Cancel a running query by its query id."""
@@ -278,7 +321,7 @@ class DrillTools:
         try:
             return self._require_management("cancel_query")(query_id)
         except DrillError as exc:
-            raise ToolError(str(exc)) from exc
+            raise self._tool_error(exc) from exc
 
 
 def build_client(config: Config) -> RestClient | JdbcClient:
@@ -337,6 +380,12 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         dest="hidden_schemas",
         metavar="SCHEMA",
         help="hide this schema from listings and queries; repeatable",
+    )
+    parser.add_argument(
+        "--verbose-errors",
+        action=argparse.BooleanOptionalAction,
+        dest="verbose_errors",
+        help="show the model Drill's full error text; for debugging (default: off)",
     )
     return parser.parse_args(argv)
 
